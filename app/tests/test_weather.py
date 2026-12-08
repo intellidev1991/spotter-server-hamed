@@ -85,7 +85,9 @@ class WeatherAtPointsTests(SimpleTestCase):
         with mock.patch.object(
             weather,
             '_fetch_series',
-            side_effect=lambda locations, start, end: [self.series for _ in locations],
+            side_effect=lambda locations, start, end, variables=None: [
+                self.series for _ in locations
+            ],
         ):
             series = weather.window_at_locations(
                 [(40.0, -90.0), (41.0, -91.0)], self.hour, self.hour + timedelta(hours=2)
@@ -107,3 +109,33 @@ class UpstreamFailureTests(SimpleTestCase):
         ):
             with self.assertRaises(UpstreamError):
                 weather.weather_at_points([(40.0, -90.0, hour)])
+
+
+class HeatmapVariableTests(SimpleTestCase):
+    def test_heatmap_variables_cover_only_risk_inputs(self):
+        self.assertTrue(set(weather.HEATMAP_VARIABLES).issubset(weather.VARIABLES))
+        self.assertEqual(
+            set(weather.HEATMAP_VARIABLES),
+            {"wind_speed_10m", "rain", "showers", "snowfall"},
+        )
+
+    def test_window_requests_use_the_narrow_variable_set(self):
+        cache.clear()
+        captured: dict = {}
+
+        def fake_fetch(locations, start, end, variables=None):
+            captured["variables"] = variables
+            return [None for _ in locations]
+
+        start = datetime(2026, 6, 1, 12, tzinfo=timezone.utc)
+        with mock.patch.object(weather, "_fetch_series", side_effect=fake_fetch):
+            weather.window_at_locations([(40.0, -90.0)], start, start + timedelta(hours=48))
+
+        self.assertEqual(captured["variables"], weather.HEATMAP_VARIABLES)
+
+    def test_window_cache_keys_differ_per_variable_set(self):
+        start = datetime(2026, 6, 1, 12, tzinfo=timezone.utc)
+        narrow = weather._window_key(40.0, -90.0, start, start, weather.HEATMAP_VARIABLES)
+        full = weather._window_key(40.0, -90.0, start, start, weather.VARIABLES)
+        self.assertNotEqual(narrow, full)
+

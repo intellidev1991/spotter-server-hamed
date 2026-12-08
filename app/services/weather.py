@@ -13,6 +13,7 @@ table expects.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -36,6 +37,11 @@ VARIABLES = (
     'temperature_2m',
     'weather_code',
 )
+
+# The corridor heatmap only needs the four values that feed the risk table.
+# Asking Open-Meteo for fewer variables (over 60+ locations) roughly halves the
+# weighted API cost of a heatmap request.
+HEATMAP_VARIABLES = ('wind_speed_10m', 'rain', 'showers', 'snowfall')
 MAX_LOCATIONS_PER_REQUEST = 40
 MAX_PARALLEL_REQUESTS = 6
 HOUR = timedelta(hours=1)
@@ -218,7 +224,10 @@ def weather_at_points(
 
 
 def window_at_locations(
-    locations: Sequence[tuple[float, float]], start: datetime, end: datetime
+    locations: Sequence[tuple[float, float]],
+    start: datetime,
+    end: datetime,
+    variables: Sequence[str] = HEATMAP_VARIABLES,
 ) -> list[HourlySeries | None]:
     """Return hourly series for many coordinates over one shared time window."""
     if not locations:
@@ -226,7 +235,9 @@ def window_at_locations(
 
     start_hour = floor_hour(start)
     end_hour = floor_hour(end)
-    keys = [_window_key(lat, lon, start_hour, end_hour) for lat, lon in locations]
+    keys = [
+        _window_key(lat, lon, start_hour, end_hour, variables) for lat, lon in locations
+    ]
     cached = cache.get_many(keys)
 
     results: list[HourlySeries | None] = [None] * len(locations)
@@ -246,7 +257,11 @@ def window_at_locations(
         with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_REQUESTS, len(chunks))) as pool:
             futures = [
                 pool.submit(
-                    _fetch_series, [locations[index] for index in chunk], start_hour, end_hour
+                    _fetch_series,
+                    [locations[index] for index in chunk],
+                    start_hour,
+                    end_hour,
+                    variables,
                 )
                 for chunk in chunks
             ]
@@ -269,7 +284,10 @@ def window_at_locations(
 
 
 def _fetch_series(
-    locations: Sequence[tuple[float, float]], start: datetime, end: datetime
+    locations: Sequence[tuple[float, float]],
+    start: datetime,
+    end: datetime,
+    variables: Sequence[str] = VARIABLES,
 ) -> list[HourlySeries | None]:
     """Call Open-Meteo once for up to ``MAX_LOCATIONS_PER_REQUEST`` points."""
     payload = get_json(
@@ -278,7 +296,7 @@ def _fetch_series(
         params={
             'latitude': ','.join(f'{lat:.4f}' for lat, _ in locations),
             'longitude': ','.join(f'{lon:.4f}' for _, lon in locations),
-            'hourly': ','.join(VARIABLES),
+            'hourly': ','.join(variables),
             'wind_speed_unit': 'mph',
             'precipitation_unit': 'inch',
             'timezone': 'UTC',
@@ -334,7 +352,16 @@ def _point_key(lat: float, lon: float, moment: datetime) -> str:
     return f'wx:point:{lat:.3f}:{lon:.3f}:{iso_hour(moment)}'
 
 
-def _window_key(lat: float, lon: float, start: datetime, end: datetime) -> str:
-    return f'wx:window:{lat:.3f}:{lon:.3f}:{iso_hour(start)}:{iso_hour(end)}'
+def _window_key(
+    lat: float,
+    lon: float,
+    start: datetime,
+    end: datetime,
+    variables: Sequence[str] = VARIABLES,
+) -> str:
+    variable_digest = hashlib.sha1(','.join(variables).encode('utf-8')).hexdigest()[:8]
+    return (
+        f'wx:window:{lat:.3f}:{lon:.3f}:{iso_hour(start)}:{iso_hour(end)}:{variable_digest}'
+    )
 
     return results

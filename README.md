@@ -1,5 +1,12 @@
 # Spotter — Weather-Aware Truck Routing API (Django)
 
+
+Online `Django server` hosted at Vercel:
+
+[https://spotter-server-hamed.vercel.app/](https://spotter-server-hamed.vercel.app/)
+
+---
+
 Django JSON API that plans **three truck routes**, samples the weather along
 each route at the truck's estimated arrival time, scores every checkpoint with
 the assessment's risk/load rules, and recommends the safest option.
@@ -484,21 +491,15 @@ work.
 * **Heatmap scope**: the corridor is built around the *selected* route (±12 mi,
   50-mile spacing, 0–48 h from departure) to keep upstream cost and payload
   bounded; switch routes to see another corridor.
+* **Open-Meteo free-tier quota**: 600 calls/minute and 10,000 weighted calls/day.
+  The heatmap is by far the heaviest request (many coordinates), which is why it
+  asks for only the four variables the risk table needs
+  (`wind_speed_10m`, `rain`, `showers`, `snowfall`) and caches results. Heavy
+  demo usage can still exhaust the daily quota — the API then returns a clear
+  `502` with the provider's reason (e.g. *“Daily API request limit exceeded”*)
+  instead of retrying. For production traffic use an Open-Meteo customer
+  endpoint/self-hosted instance and raise `WEATHER_CACHE_SECONDS`.
 * **No persistence**: plans are not stored; the frontend keeps the current plan
   in memory and refetches on demand.
 
 ---
-
-## 10. Evaluation walkthrough
-
-| Requirement | Where to look |
-|---|---|
-| 3 route options from a routing API | `services/routing.py::plan_candidates` (alternatives + via-point fallback, de-duplicated) |
-| Sample weather every 10/25/50 mi at arrival time | `routing.sample_positions`, `planner.plan`, `weather.weather_at_points` |
-| Risk + load rules | `services/risk.py` (tables, `wind_risk_for_load`, pinned by `tests/test_risk.py`) |
-| Best route by severe/high miles, average risk, time | `risk.ranking_key`, `planner._recommend`, `planner._reasoning` |
-| Routes/checkpoints/ETAs/summaries/heatmap data | `POST /api/routes`, `POST /api/heatmap` |
-| Code quality | typed dataclasses, single-purpose services, 58 unit tests, no DB |
-| Robustness | validation + clamping, retries, partial weather degradation, gzip, caching, CORS |
-
-roughly 20 upstream calls instead of one call per checkpoint.

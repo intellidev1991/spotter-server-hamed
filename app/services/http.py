@@ -65,21 +65,37 @@ def request_json(
         except requests.RequestException as exc:
             last_error = exc
         else:
-            if response.status_code in _RETRYABLE_STATUS:
-                last_error = UpstreamError(
-                    service, f'{service} is rate limited or unavailable', response.status_code
-                )
-            elif response.status_code >= 400:
+            if response.status_code == 429:
+                # Quota errors are not worth retrying: surface the provider's
+                # reason so the UI can explain what happened.
+                reason = _error_reason(response)
                 raise UpstreamError(
                     service,
-                    f'{service} rejected the request (HTTP {response.status_code})',
+                    f'{service} rate limit reached'
+                    + (f': {reason}' if reason else '. Try again later.'),
+                    429,
+                )
+            if response.status_code in _RETRYABLE_STATUS:
+                last_error = UpstreamError(
+                    service, f'{service} is unavailable right now', response.status_code
+                )
+            elif response.status_code >= 400:
+                reason = _error_reason(response)
+                raise UpstreamError(
+                    service,
+                    f'{service} rejected the request (HTTP {response.status_code})'
+                    + (f': {reason}' if reason else ''),
                     response.status_code,
                 )
             else:
                 try:
-                    return response.json()
+                    payload = response.json()
                 except ValueError as exc:
                     raise UpstreamError(service, f'{service} returned invalid JSON') from exc
+                if isinstance(payload, dict) and payload.get('error'):
+                    reason = payload.get('reason') or 'unknown error'
+                    raise UpstreamError(service, f'{service}: {reason}', response.status_code)
+                return payload
 
         if attempt < max_attempts - 1:
             time.sleep(0.35 * (attempt + 1))
@@ -90,3 +106,16 @@ def request_json(
 
 def get_json(service: str, url: str, *, params: dict[str, Any] | None = None, timeout: float | None = None) -> Any:
     return request_json(service, 'GET', url, params=params, timeout=timeout)
+
+
+def _error_reason(response: requests.Response) -> str:
+    """Best-effort extraction of a provider error message."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return ''
+    if isinstance(payload, dict):
+        reason = payload.get('reason') or payload.get('message') or payload.get('error')
+        if isinstance(reason, str):
+            return reason[:200]
+    return ''
