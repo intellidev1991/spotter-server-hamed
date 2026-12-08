@@ -1,19 +1,31 @@
 """
 Django settings for app project.
-Minimal settings for Vercel deployment.
 """
 import os
+from pathlib import Path
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+DEBUG = os.environ.get('DJANGO_DEBUG', '').lower() in {'1', 'true', 'yes', 'on'}
 
 SECRET_KEY = os.environ.get(
     'DJANGO_SECRET_KEY',
     'dev-secret-key-change-in-production',
 )
 
-DEBUG = True
-
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in (
+        os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',')
+        + [
+            os.environ.get('VERCEL_URL', ''),
+            os.environ.get('VERCEL_PROJECT_PRODUCTION_URL', ''),
+        ]
+    )
+    if host.strip()
+]
+if DEBUG:
+    ALLOWED_HOSTS.extend(['localhost', '127.0.0.1', '[::1]'])
 
 INSTALLED_APPS = [
     'django.contrib.staticfiles',
@@ -50,4 +62,4 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = '/static/'
-STATIC_ROOT = 'staticfiles'
+STATIC_ROOT = BASE_DIR / 'staticfiles'

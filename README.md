@@ -1,49 +1,50 @@
-# Django Starter
+# Django on Vercel
 
-Deploy your [Django](https://www.djangoproject.com/) project to Vercel with zero configuration.
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/vercel/vercel/tree/main/examples/django&template=django)
-
-Visit the [Django documentation](https://docs.djangoproject.com/) to learn more.
+This project is a Django application configured for local development with
+[`uv`](https://docs.astral.sh/uv/) and deployment to Vercel.
 
 ## Getting Started
 
-Install the required dependencies:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install .
-```
-
-Or, if using [uv](https://docs.astral.sh/uv/):
+Install the dependencies from the lockfile:
 
 ```bash
 uv sync
 ```
 
-
 ## Running Locally
 
-Start the development server on http://0.0.0.0:5001
+Set development-only settings and start Django:
 
-```bash
-python run.py
-# using uv:
-uv run run.py
+```sh
+DJANGO_DEBUG=1 uv run python manage.py runserver 127.0.0.1:8000
 ```
 
-When you make changes to your project, the server will automatically reload.
+Open http://127.0.0.1:8000. Django reloads automatically when source files
+change. When `DJANGO_SECRET_KEY` is unset, this test project uses a built-in
+development key. Set a private `DJANGO_SECRET_KEY` in Vercel for any public
+production deployment.
 
 ## Deploying to Vercel
 
-Deploy your project to Vercel with the following command:
+Vercel detects `manage.py` and uses `app.wsgi.application` from the Django
+settings, so no `vercel.json` is required for this app. Vercel also collects
+static files during its build.
 
 ```bash
-npm install -g vercel
+vercel
+```
+
+To deploy to production:
+
+```bash
 vercel --prod
 ```
 
-Or `git push` to your repository with our [git integration](https://vercel.com/docs/deployments/git).
+`DJANGO_DEBUG` defaults to off. For a public production deployment, set a
+private `DJANGO_SECRET_KEY` in the Vercel project’s environment variables.
+Vercel deployment hostnames are allowed automatically; if you use a custom
+domain, add its hostname(s) to `DJANGO_ALLOWED_HOSTS` as a comma-separated
+list. Do not include schemes or ports.
 
-To view the source code for this template, [visit the example repository](https://github.com/vercel/vercel/tree/main/examples/django).
+For details, see the [Vercel Django deployment guide](https://vercel.com/docs/frameworks/full-stack/django)
+and the [Django documentation](https://docs.djangoproject.com/).
