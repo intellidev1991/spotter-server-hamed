@@ -14,11 +14,9 @@ times instead of a constant average speed.
 from __future__ import annotations
 
 import bisect
-import hashlib
-import json
 import math
 from dataclasses import dataclass
-from typing import Iterable, Iterator, Sequence
+from typing import Iterator, Sequence
 
 from django.conf import settings
 from django.core.cache import cache
